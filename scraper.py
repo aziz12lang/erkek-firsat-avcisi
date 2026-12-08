@@ -171,7 +171,7 @@ MAVIAPI_QUERIES = {
     "giyim": "erkek mont sweatshirt pantolon",
     "ayakkabi": "erkek spor ayakkabi bot",
     "parfum": "erkek parfum",
-    "saat": "erkek kol saati",
+    "saat": ["erkek kol saati", "erkek saat", "erkek dijital saat", "erkek analog saat"],
     "bakim": "erkek tiras bakim",
     "aksesuar": "erkek cuzdan kemer canta",
 }
@@ -186,23 +186,26 @@ def fetch_maviapi(categories):
     session.headers.update({"Authorization": f"Bearer {key}", "Accept": "application/json"})
     found, statuses = [], []
     for category in categories:
-        query = MAVIAPI_QUERIES.get(category)
-        if not query:
+        queries = MAVIAPI_QUERIES.get(category, [])
+        if isinstance(queries, str):
+            queries = [queries]
+        if not queries:
             continue
         endpoints = (
             ("Trendyol", f"{MAVIAPI_BASE}/trendyol/search_products"),
             ("Hepsiburada", f"{MAVIAPI_BASE}/hepsiburada/search"),
         )
         for store, endpoint in endpoints:
+          for query in queries:
             try:
                 response = session.get(
                     endpoint,
                     params={"q": query, "page": 1, "sort": "relevance",
-                            "include_sponsored": "false", "gender_ids": "2"}
+                            "include_sponsored": "false"}
                     if store == "Trendyol" else {"q": query, "sayfa": 1},
                     timeout=25,
                 )
-                statuses.append({"source": store, "category": category, "status": response.status_code})
+                statuses.append({"source": store, "category": category, "query": query, "status": response.status_code})
                 if response.status_code != 200:
                     log.warning("MaviAPI %s %s: HTTP %s", store, category, response.status_code)
                     continue
@@ -224,13 +227,14 @@ def fetch_maviapi(categories):
                         continue
                     found.append({
                         "title": str(title)[:160],
+                        "category": str(product.get("category") or ""),
                         "price": current,
                         "old": old if old and old > current else None,
                         "url": str(link),
                         "store": store,
                     })
             except (requests.RequestException, ValueError) as exc:
-                statuses.append({"source": store, "category": category, "status": "api_error"})
+                statuses.append({"source": store, "category": category, "query": query, "status": "api_error"})
                 log.warning("MaviAPI istegi basarisiz (%s/%s): %s", store, category, exc)
     return found, statuses
 
@@ -319,12 +323,18 @@ def find_deals(categories):
         "giyim": ("mont", "sweatshirt", "pantolon", "gomlek", "gömlek", "ceket"),
         "ayakkabi": ("ayakkabi", "ayakkabı", "bot", "sneaker"),
         "parfum": ("parfum", "parfüm", "kolonya"),
-        "saat": ("saat",),
+        "saat": ("saat", "watch", "kol saati", "kolsaati", "wristwatch"),
         "bakim": ("bakim", "bakım", "tir", "tıraş"),
         "aksesuar": ("cuzdan", "cüzdan", "kemer", "canta", "çanta", "gozluk", "gözlük"),
     }
     allowed = tuple(word for category in categories for word in keywords.get(category, ()))
-    found = [item for item in found if any(word in item["title"].lower() for word in allowed)]
+    found = [
+        item for item in found
+        if any(
+            word in (str(item.get("title", "")) + " " + str(item.get("category", ""))).lower()
+            for word in allowed
+        )
+    ]
     db = connect()
     try:
         deals = []
