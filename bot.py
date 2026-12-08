@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
-from scraper import find_deals, diagnose
+from scraper import find_deals, diagnose, feed_urls
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("firsat-avcisi")
@@ -34,7 +34,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/parfum - Parfum ve kisisel bakim\\n"
         "/saat - Saat\\n"
         "/yardim - Yardim\\n"
-        "/kontrol - Magaza baglanti testi\\n\\n"
+        "/kontrol - Magaza baglanti testi\\n"
+        "/kaynaklar - Etkin urun feedleri\\n\\n"
         "Bot yalnizca komut verdiginde tarama yapar. Hedef indirim: en az %50."
     )
 
@@ -58,6 +59,20 @@ async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log.exception("Kontrol hatasi")
         await status.edit_text("Kontrol sirasinda hata olustu. Render Logs ekranina bak.")
 
+async def kaynaklar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    urls = feed_urls()
+    if not urls:
+        await update.message.reply_text(
+            "Henuz urun feed kaynagi tanimlanmamis. Render > Environment bolumune "
+            "PRODUCT_FEED_URLS degiskeni eklenmeli. Deger, izinli RSS/Atom veya "
+            "Google Merchant XML feed adreslerinden olusabilir; birden fazlasi virgul ile ayrilir."
+        )
+        return
+    await update.message.reply_text(
+        "Tanimli feed sayisi: " + str(len(urls)) +
+        "\\nKaynak adresleri guvenlik ve gizlilik icin Telegram'da gosterilmiyor."
+    )
+
 async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     command = update.message.text.split()[0].lower()
     categories = {
@@ -73,8 +88,8 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         if not deals:
             await status.edit_text(
-                "Bu taramada dogrulanabilir %50+ firsat bulunamadi. "
-                "Fiyat gecmisi olusmasi icin urunlerin zaman icinde tekrar gorulmesi gerekir."
+                "Dogrulanabilir %50+ firsat bulunamadi. Onayli urun feed kaynagi eklenmemis olabilir; "
+                "/kaynaklar komutuyla kaynak durumunu kontrol et. Ilk fiyat gozlemi tek basina indirim kaniti degildir."
             )
             return
         await status.delete()
@@ -101,6 +116,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("yardim", start))
     app.add_handler(CommandHandler("kontrol", kontrol))
+    app.add_handler(CommandHandler("kaynaklar", kaynaklar))
     for name in ("firsatlar", "erkekgiyim", "parfum", "saat"):
         app.add_handler(CommandHandler(name, scan))
     log.info("Telegram bot baslatiliyor")
