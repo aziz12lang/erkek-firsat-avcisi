@@ -5,7 +5,7 @@ import re
 import sqlite3
 import time
 import xml.etree.ElementTree as ET
-from urllib.parse import quote_plus, urljoin
+from urllib.parse import quote_plus, urljoin, urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -235,6 +235,27 @@ def fetch_maviapi(categories):
     return found, statuses
 
 
+def product_identity_keys(item):
+    """Stable product keys based on store, title and canonical URL."""
+    store = re.sub(r"[^a-z0-9]", "", str(item.get("store", "")).lower())
+    title = re.sub(r"[^a-z0-9]", "", str(item.get("title", "")).lower())[:100]
+    keys = []
+    if title:
+        keys.append("title:" + store + ":" + title)
+    raw_url = str(item.get("url", "")).strip()
+    if raw_url:
+        try:
+            parts = urlsplit(raw_url)
+            host = (parts.hostname or "").lower()
+            path = re.sub(r"/+", "/", parts.path).rstrip("/")
+            canonical = urlunsplit((parts.scheme.lower(), host, path, "", ""))
+            if host and path:
+                keys.append("url:" + store + ":" + canonical.lower())
+        except ValueError:
+            pass
+    return keys
+
+
 def connect():
     db = sqlite3.connect(DB)
     db.execute("""CREATE TABLE IF NOT EXISTS history (
@@ -305,24 +326,32 @@ def find_deals(categories):
     db = connect()
     try:
         deals = []
+        seen_this_scan = set()
         for item in found:
-            product_key = item["store"] + ":" + re.sub(
-                r"[^a-z0-9]", "", item["title"].lower()
-            )[:100]
-            already_sent = db.execute(
-                "SELECT 1 FROM sent_products WHERE product_key=?", (product_key,)
-            ).fetchone()
+            identity_keys = product_identity_keys(item)
+            if not identity_keys:
+                continue
+            already_sent = any(
+                db.execute(
+                    "SELECT 1 FROM sent_products WHERE product_key=?", (key,)
+                ).fetchone()
+                for key in identity_keys
+            )
+            if any(key in seen_this_scan for key in identity_keys):
+                already_sent = True
+            seen_this_scan.update(identity_keys)
+
             discount = check(item, db)
             if discount >= 50 and not already_sent:
                 item["discount"] = discount
                 item["price_text"] = f"{item['price']:.2f} TL"
                 deals.append(item)
-                db.execute(
-                    "INSERT OR IGNORE INTO sent_products(product_key, sent_at) VALUES(?, ?)",
-                    (product_key, int(time.time())),
-                )
+                for key in identity_keys:
+                    db.execute(
+                        "INSERT OR IGNORE INTO sent_products(product_key, sent_at) VALUES(?, ?)",
+                        (key, int(time.time())),
+                    )
         db.commit()
-        unique = {x["url"]: x for x in deals}
-        return sorted(unique.values(), key=lambda x: x["discount"], reverse=True)
+        return sorted(deals, key=lambda x: x["discount"], reverse=True)
     finally:
         db.close()
