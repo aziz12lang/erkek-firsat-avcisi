@@ -1,0 +1,90 @@
+import logging
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes
+from scraper import find_deals
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+log = logging.getLogger("firsat-avcisi")
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running")
+
+    def log_message(self, *_):
+        pass
+
+
+def health_server():
+    HTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), HealthHandler).serve_forever()
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Erkek Firsat Avcisi\\n\\n"
+        "/firsatlar - Tum kategoriler\\n"
+        "/erkekgiyim - Giyim, ayakkabi, aksesuar\\n"
+        "/parfum - Parfum ve kisisel bakim\\n"
+        "/saat - Saat\\n"
+        "/yardim - Yardim\\n\\n"
+        "Bot yalnizca komut verdiginde tarama yapar. Hedef indirim: en az %50."
+    )
+
+
+async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    command = update.message.text.split()[0].lower()
+    categories = {
+        "/firsatlar": ["giyim", "ayakkabi", "parfum", "saat", "bakim", "aksesuar"],
+        "/erkekgiyim": ["giyim", "ayakkabi", "aksesuar"],
+        "/parfum": ["parfum", "bakim"],
+        "/saat": ["saat"],
+    }
+    status = await update.message.reply_text("Magazalar taraniyor...")
+    try:
+        deals = await __import__("asyncio").to_thread(
+            find_deals, categories.get(command, categories["/firsatlar"])
+        )
+        if not deals:
+            await status.edit_text(
+                "Bu taramada dogrulanabilir %50+ firsat bulunamadi. "
+                "Fiyat gecmisi olusmasi icin urunlerin zaman icinde tekrar gorulmesi gerekir."
+            )
+            return
+        await status.delete()
+        lines = ["%50 VE UZERI ERKEK FIRSATLARI", ""]
+        for item in deals[:12]:
+            lines.append(
+                f"{item['title']}\\n"
+                f"Fiyat: {item['price_text']} | Indirim: %{item['discount']}\\n"
+                f"Magaza: {item['store']}\\n{item['url']}\\n"
+            )
+        message = "\\n".join(lines)
+        for i in range(0, len(message), 3800):
+            await update.message.reply_text(message[i:i + 3800], disable_web_page_preview=True)
+    except Exception:
+        log.exception("Tarama hatasi")
+        await status.edit_text("Tarama sirasinda hata olustu. Daha sonra tekrar dene.")
+
+
+def main():
+    if not TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN ortam degiskeni eksik.")
+    threading.Thread(target=health_server, daemon=True).start()
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("yardim", start))
+    for name in ("firsatlar", "erkekgiyim", "parfum", "saat"):
+        app.add_handler(CommandHandler(name, scan))
+    log.info("Telegram bot baslatiliyor")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
