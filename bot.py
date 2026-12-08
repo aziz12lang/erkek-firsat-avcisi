@@ -63,20 +63,25 @@ async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def kaynaklar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     urls = feed_urls()
+    api_active = bool(os.getenv("MAVIAPI_KEY", "").strip())
+    lines = [
+        "URUN KAYNAKLARI",
+        f"MaviAPI: {'API anahtari tanimli' if api_active else 'API anahtari eksik'}",
+        f"XML feed: {len(urls)} adet tanimli",
+    ]
+    if not api_active:
+        lines.extend([
+            "",
+            "Trendyol ve Hepsiburada urun aramasini etkinlestirmek icin MaviAPI hesabindan API anahtari olustur.",
+            "Render > Environment bolumune MAVIAPI_KEY adiyla ekle ve servisi yeniden deploy et.",
+            "Ucretsiz plan ayda 1.000 kredi; her arama 5 kredi tuketir.",
+            "Anahtari buraya veya Telegram'a yazma.",
+        ])
+    else:
+        lines.extend(["", "API anahtari hazir. /firsatlar komutuyla urun aramasi yapabilirsin."])
     if not urls:
-        await update.message.reply_text(
-            "XML urun feed'i tanimli degil. Artik Trendyol ve Hepsiburada aramasi icin MaviAPI destegi de var. "
-            "MaviAPI hesabindan API anahtari olusturup Render > Environment bolumune "
-            "MAVIAPI_KEY degiskeni olarak ekle. Anahtar gizli kalmali; Telegram'da paylasma. "
-            "Ucretsiz plan ayda 1.000 kredi veriyor; her arama 5 kredi tuketiyor. "
-            "Istersen ayrica izinli XML feed adreslerini PRODUCT_FEED_URLS degiskenine ekleyebilirsin."
-        )
-        return
-    await update.message.reply_text(
-        "Tanimli XML feed sayisi: " + str(len(urls)) +
-        "\\nMaviAPI: " + ("aktif anahtar tanimli" if os.getenv("MAVIAPI_KEY") else "API anahtari eksik") +
-        "\\nKaynak adresleri guvenlik ve gizlilik icin Telegram'da gosterilmiyor."
-    )
+        lines.append("Izinli XML feed kullanacaksan PRODUCT_FEED_URLS degiskenine adres ekleyebilirsin.")
+    await update.message.reply_text("\\n".join(lines))
 
 async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     command = update.message.text.split()[0].lower()
