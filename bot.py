@@ -28,14 +28,14 @@ def health_server():
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Erkek Firsat Avcisi\\n\\n"
-        "/firsatlar - Tum kategoriler\\n"
-        "/erkekgiyim - Giyim, ayakkabi, aksesuar\\n"
-        "/parfum - Parfum ve kisisel bakim\\n"
-        "/saat - Saat\\n"
-        "/yardim - Yardim\\n"
-        "/kontrol - Magaza baglanti testi\\n"
-        "/kaynaklar - Etkin urun feedleri\\n\\n"
+        "Erkek Firsat Avcisi\n\n"
+        "/firsatlar - Tum kategoriler\n"
+        "/erkekgiyim - Giyim, ayakkabi, aksesuar\n"
+        "/parfum - Parfum ve kisisel bakim\n"
+        "/saat - Saat\n"
+        "/yardim - Yardim\n"
+        "/kontrol - Magaza baglanti testi\n"
+        "/kaynaklar - Etkin urun feedleri\n\n"
         "Bot yalnizca komut verdiginde tarama yapar. Hedef indirim: en az %50."
     )
 
@@ -56,7 +56,7 @@ async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 lines.append(f"  {feed.get('source')}: {feed.get('status')}")
         lines.append("")
         lines.append("Bu test yalnizca sayfalardan urun verisi okunup okunamadigini kontrol eder.")
-        await status.edit_text("\\n".join(lines))
+        await status.edit_text("\n".join(lines))
     except Exception:
         log.exception("Kontrol hatasi")
         await status.edit_text("Kontrol sirasinda hata olustu. Render Logs ekranina bak.")
@@ -81,7 +81,7 @@ async def kaynaklar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.extend(["", "API anahtari hazir. /firsatlar komutuyla urun aramasi yapabilirsin."])
     if not urls:
         lines.append("Izinli XML feed kullanacaksan PRODUCT_FEED_URLS degiskenine adres ekleyebilirsin.")
-    await update.message.reply_text("\\n".join(lines))
+    await update.message.reply_text("\n".join(lines))
 
 async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     command = update.message.text.split()[0].lower()
@@ -106,11 +106,11 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines = ["%50 VE UZERI ERKEK FIRSATLARI", ""]
         for item in deals[:12]:
             lines.append(
-                f"{item['title']}\\n"
-                f"Fiyat: {item['price_text']} | Indirim: %{item['discount']}\\n"
-                f"Magaza: {item['store']}\\n{item['url']}\\n"
+                f"{item['title']}\n"
+                f"Fiyat: {item['price_text']} | Indirim: %{item['discount']}\n"
+                f"Magaza: {item['store']}\n{item['url']}\n"
             )
-        message = "\\n".join(lines)
+        message = "\n".join(lines)
         for i in range(0, len(message), 3800):
             await update.message.reply_text(message[i:i + 3800], disable_web_page_preview=True)
     except Exception:
