@@ -197,15 +197,16 @@ def fetch_maviapi(categories):
         )
         for store, endpoint in endpoints:
           for query in queries:
+           for page in (1, 2):
             try:
                 response = session.get(
                     endpoint,
-                    params={"q": query, "page": 1, "sort": "relevance",
+                    params={"q": query, "page": page, "sort": "relevance",
                             "include_sponsored": "false"}
-                    if store == "Trendyol" else {"q": query, "sayfa": 1},
+                    if store == "Trendyol" else {"q": query, "sayfa": page},
                     timeout=25,
                 )
-                statuses.append({"source": store, "category": category, "query": query, "status": response.status_code})
+                statuses.append({"source": store, "category": category, "query": query, "page": page, "status": response.status_code})
                 if response.status_code != 200:
                     log.warning("MaviAPI %s %s: HTTP %s", store, category, response.status_code)
                     continue
@@ -227,6 +228,7 @@ def fetch_maviapi(categories):
                         continue
                     found.append({
                         "title": str(title)[:160],
+                        "brand": str(product.get("brand") or ""),
                         "category": str(product.get("category") or ""),
                         "price": current,
                         "old": old if old and old > current else None,
@@ -237,6 +239,42 @@ def fetch_maviapi(categories):
                 statuses.append({"source": store, "category": category, "query": query, "status": "api_error"})
                 log.warning("MaviAPI istegi basarisiz (%s/%s): %s", store, category, exc)
     return found, statuses
+
+
+
+# Bilinen, yaygin markalar. Marka adi urun basliginda veya API marka alaninda bulunmali.
+TRUSTED_BRANDS = (
+    "Nike", "Adidas", "Puma", "New Balance", "Asics", "Under Armour",
+    "Skechers", "Reebok", "Converse", "Vans", "Fila", "Salomon",
+    "The North Face", "Columbia", "Timberland", "Lacoste", "Levi's",
+    "Tommy Hilfiger", "Calvin Klein", "Ralph Lauren", "Hugo Boss",
+    "Guess", "Diesel", "Gant", "Jack & Jones", "Mavi", "Mango",
+    "Zara", "Massimo Dutti", "Selected", "Dockers", "Lee", "Wrangler",
+    "Dior", "Chanel", "Yves Saint Laurent", "YSL", "Armani",
+    "Giorgio Armani", "Emporio Armani", "Versace", "Rabanne",
+    "Paco Rabanne", "Hugo Boss", "Montblanc", "Burberry", "Givenchy",
+    "Carolina Herrera", "Dolce & Gabbana", "Jean Paul Gaultier",
+    "Prada", "Valentino", "Hermes", "Hermès", "Joop", "Azzaro",
+    "Calvin Klein", "Davidoff", "Issey Miyake", "Bvlgari", "Bulgari",
+    "Casio", "G-Shock", "Seiko", "Citizen", "Tissot", "Fossil",
+    "Swatch", "Orient", "Timex", "Bulova", "Certina", "Hamilton",
+    "Longines", "Omega", "TAG Heuer", "Michael Kors", "Daniel Wellington",
+    "Garmin", "Apple", "Samsung", "Xiaomi", "Huawei", "Philips",
+    "Braun", "Remington", "Panasonic", "Oral-B", "Gillette",
+)
+
+def _brand_normalize(value):
+    import unicodedata
+    value = unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+TRUSTED_BRAND_KEYS = {_brand_normalize(name): name for name in TRUSTED_BRANDS}
+
+def has_trusted_brand(item):
+    text = _brand_normalize(
+        str(item.get("title", "")) + " " + str(item.get("brand", ""))
+    )
+    return any(key and key in text for key in TRUSTED_BRAND_KEYS)
 
 
 def product_identity_keys(item):
@@ -330,7 +368,8 @@ def find_deals(categories):
     allowed = tuple(word for category in categories for word in keywords.get(category, ()))
     found = [
         item for item in found
-        if any(
+        if has_trusted_brand(item)
+        and any(
             word in (str(item.get("title", "")) + " " + str(item.get("category", ""))).lower()
             for word in allowed
         )
