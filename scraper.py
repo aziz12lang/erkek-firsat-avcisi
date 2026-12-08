@@ -114,8 +114,10 @@ def parse_product_feed(xml_text, source_name, base_url):
                     link = child.attrib.get("href")
                     if link:
                         break
-        current = price(_tag_text(item, ("sale_price", "price", "current_price")))
-        old = price(_tag_text(item, ("regular_price", "compare_at_price", "original_price", "list_price")))
+        sale = price(_tag_text(item, ("sale_price", "saleprice", "current_price")))
+        regular = price(_tag_text(item, ("regular_price", "compare_at_price", "original_price", "list_price", "price")))
+        current = sale or regular
+        old = regular if sale and regular and regular > sale else price(_tag_text(item, ("old_price",)))
         if not title or not current or not link:
             continue
         products.append({
@@ -200,6 +202,16 @@ def diagnose():
 def find_deals(categories):
     # Direct marketplace HTML is retained only as a best-effort source; 403 is not bypassed.
     found, _ = fetch_approved_feeds()
+    keywords = {
+        "giyim": ("mont", "sweatshirt", "pantolon", "gomlek", "gömlek", "ceket"),
+        "ayakkabi": ("ayakkabi", "ayakkabı", "bot", "sneaker"),
+        "parfum": ("parfum", "parfüm", "kolonya"),
+        "saat": ("saat",),
+        "bakim": ("bakim", "bakım", "tir", "tıraş"),
+        "aksesuar": ("cuzdan", "cüzdan", "kemer", "canta", "çanta", "gozluk", "gözlük"),
+    }
+    allowed = tuple(word for category in categories for word in keywords.get(category, ()))
+    found = [item for item in found if any(word in item["title"].lower() for word in allowed)]
     db = connect()
     try:
         deals = []
