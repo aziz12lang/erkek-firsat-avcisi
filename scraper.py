@@ -242,6 +242,8 @@ def product_identity_keys(item):
     keys = []
     if title:
         keys.append("title:" + store + ":" + title)
+        # Keep compatibility with title keys saved by the previous bot version.
+        keys.append(str(item.get("store", "")) + ":" + title)
     raw_url = str(item.get("url", "")).strip()
     if raw_url:
         try:
