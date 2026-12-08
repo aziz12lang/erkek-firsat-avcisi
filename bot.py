@@ -99,7 +99,8 @@ def main():
     threading.Thread(target=health_server, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("yardim", start))\n    app.add_handler(CommandHandler("kontrol", kontrol))
+    app.add_handler(CommandHandler("yardim", start))
+    app.add_handler(CommandHandler("kontrol", kontrol))
     for name in ("firsatlar", "erkekgiyim", "parfum", "saat"):
         app.add_handler(CommandHandler(name, scan))
     log.info("Telegram bot baslatiliyor")
