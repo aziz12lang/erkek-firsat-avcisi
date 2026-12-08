@@ -104,7 +104,7 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         await status.delete()
         lines = ["%50 VE UZERI ERKEK FIRSATLARI", ""]
-        for item in deals[:12]:
+        for item in deals[:10]:
             lines.append(
                 f"{item['title']}\n"
                 f"Fiyat: {item['price_text']} | Indirim: %{item['discount']}\n"
