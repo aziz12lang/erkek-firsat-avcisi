@@ -241,6 +241,9 @@ def connect():
         product_key TEXT, title TEXT, store TEXT, url TEXT, price REAL, seen INTEGER
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS history_key ON history(product_key, seen)")
+    db.execute("""CREATE TABLE IF NOT EXISTS sent_products (
+        product_key TEXT PRIMARY KEY, sent_at INTEGER
+    )""")
     db.commit()
     return db
 
@@ -303,11 +306,21 @@ def find_deals(categories):
     try:
         deals = []
         for item in found:
+            product_key = item["store"] + ":" + re.sub(
+                r"[^a-z0-9]", "", item["title"].lower()
+            )[:100]
+            already_sent = db.execute(
+                "SELECT 1 FROM sent_products WHERE product_key=?", (product_key,)
+            ).fetchone()
             discount = check(item, db)
-            if discount >= 50:
+            if discount >= 50 and not already_sent:
                 item["discount"] = discount
                 item["price_text"] = f"{item['price']:.2f} TL"
                 deals.append(item)
+                db.execute(
+                    "INSERT OR IGNORE INTO sent_products(product_key, sent_at) VALUES(?, ?)",
+                    (product_key, int(time.time())),
+                )
         db.commit()
         unique = {x["url"]: x for x in deals}
         return sorted(unique.values(), key=lambda x: x["discount"], reverse=True)
