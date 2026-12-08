@@ -1,16 +1,18 @@
 import json
 import logging
+import os
 import re
 import sqlite3
 import time
+import xml.etree.ElementTree as ET
 from urllib.parse import quote_plus, urljoin
 
 import requests
 from bs4 import BeautifulSoup
 
 log = logging.getLogger(__name__)
-DB = "prices.db"
-HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/123 Safari/537.36"}
+DB = os.getenv("PRICE_DB_PATH", "prices.db")
+HEADERS = {"User-Agent": "FirsatAvcisi/1.0 (product-feed reader)"}
 SEARCHES = [
     ("Trendyol", "https://www.trendyol.com/sr?q={q}"),
     ("Hepsiburada", "https://www.hepsiburada.com/ara?q={q}"),
@@ -78,15 +80,75 @@ def extract(html, store, base):
             if not amount or not title:
                 continue
             link = obj.get("url") or offers.get("url") or base
-            old = price(obj.get("price")) or price(offers.get("highPrice"))
+            old = price(offers.get("highPrice")) or price(obj.get("price"))
             result.append({
-                "title": str(title)[:160],
-                "price": amount,
+                "title": str(title)[:160], "price": amount,
                 "old": old if old and old > amount else None,
-                "url": urljoin(base, str(link)),
-                "store": store,
+                "url": urljoin(base, str(link)), "store": store,
             })
     return result
+
+
+def _tag_text(element, names):
+    wanted = {name.lower() for name in names}
+    for child in element.iter():
+        tag = child.tag.rsplit("}", 1)[-1].lower()
+        if tag in wanted and child.text:
+            return child.text.strip()
+    return None
+
+
+def parse_product_feed(xml_text, source_name, base_url):
+    """Read a merchant-approved RSS/Atom or Google Merchant XML product feed."""
+    root = ET.fromstring(xml_text)
+    products = []
+    for item in root.iter():
+        tag = item.tag.rsplit("}", 1)[-1].lower()
+        if tag not in ("item", "entry"):
+            continue
+        title = _tag_text(item, ("title",))
+        link = _tag_text(item, ("link", "link"))
+        if not link:
+            for child in item:
+                if child.tag.rsplit("}", 1)[-1].lower() == "link":
+                    link = child.attrib.get("href")
+                    if link:
+                        break
+        current = price(_tag_text(item, ("sale_price", "price", "current_price")))
+        old = price(_tag_text(item, ("regular_price", "compare_at_price", "original_price", "list_price")))
+        if not title or not current or not link:
+            continue
+        products.append({
+            "title": title[:160], "price": current,
+            "old": old if old and old > current else None,
+            "url": urljoin(base_url, link), "store": source_name,
+        })
+    return products
+
+
+def feed_urls():
+    return [u.strip() for u in os.getenv("PRODUCT_FEED_URLS", "").split(",") if u.strip()]
+
+
+def fetch_approved_feeds():
+    found, statuses = [], []
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    for url in feed_urls():
+        try:
+            response = session.get(url, timeout=20)
+            statuses.append({"source": url, "status": response.status_code})
+            if response.status_code != 200:
+                continue
+            name = response.headers.get("X-Feed-Name") or url.split("/")[2]
+            try:
+                found.extend(parse_product_feed(response.text, name, response.url))
+            except ET.ParseError:
+                log.warning("Feed XML okunamadi: %s", url)
+        except requests.RequestException as exc:
+            statuses.append({"source": url, "status": "connection_error"})
+            log.warning("Feed erisim hatasi %s: %s", url, exc)
+    return found, statuses
 
 
 def connect():
@@ -102,12 +164,11 @@ def connect():
 def check(item, db):
     key = item["store"] + ":" + re.sub(r"[^a-z0-9]", "", item["title"].lower())[:100]
     now = int(time.time())
-    row = db.execute(
+    prior_high, _ = db.execute(
         "SELECT MAX(price), COUNT(*) FROM history WHERE product_key=? AND seen>?",
         (key, now - 30 * 86400),
     ).fetchone()
-    prior_high, count = row
-    baseline = max(prior_high or 0, item["old"] or 0)
+    baseline = max(prior_high or 0, item.get("old") or 0)
     discount = round((1 - item["price"] / baseline) * 100) if baseline > item["price"] else 0
     db.execute(
         "INSERT INTO history VALUES(?,?,?,?,?,?)",
@@ -116,60 +177,40 @@ def check(item, db):
     return discount if discount >= 50 else 0
 
 
-def find_deals(categories):
-    db = connect()
-    session = requests.Session()
-    session.headers.update(HEADERS)
-    found = []
-    try:
-        for category in categories:
-            for term in TERMS.get(category, []):
-                for store, template in SEARCHES:
-                    url = template.format(q=quote_plus(term))
-                    try:
-                        response = session.get(url, timeout=15)
-                        if response.status_code != 200:
-                            continue
-                        for item in extract(response.text, store, response.url):
-                            discount = check(item, db)
-                            if discount:
-                                item["discount"] = discount
-                                item["price_text"] = f"{item['price']:.2f} TL"
-                                found.append(item)
-                        db.commit()
-                    except requests.RequestException as exc:
-                        log.warning("%s taranamadi: %s", store, exc)
-                    time.sleep(0.5)
-        unique = {x["url"]: x for x in found}
-        return sorted(unique.values(), key=lambda x: x["discount"], reverse=True)
-    finally:
-        db.close()
-
-
 def diagnose():
-    """Check whether marketplace search pages are reachable and expose Product JSON-LD."""
     results = []
     session = requests.Session()
     session.headers.update(HEADERS)
-    term = "erkek mont"
     for store, template in SEARCHES:
-        url = template.format(q=quote_plus(term))
+        url = template.format(q=quote_plus("erkek mont"))
         try:
-            response = session.get(url, timeout=20)
+            response = session.get(url, timeout=15)
             products = extract(response.text, store, response.url) if response.status_code == 200 else []
-            results.append({
-                "store": store,
-                "status": response.status_code,
-                "bytes": len(response.content),
-                "products": len(products),
-                "url": response.url,
-            })
+            results.append({"store": store, "status": response.status_code,
+                            "bytes": len(response.content), "products": len(products)})
         except requests.RequestException as exc:
-            results.append({
-                "store": store,
-                "status": "BAGLANTI HATASI",
-                "bytes": 0,
-                "products": 0,
-                "error": str(exc)[:180],
-            })
+            results.append({"store": store, "status": "connection_error",
+                            "bytes": 0, "products": 0, "error": str(exc)[:160]})
+    feeds, feed_status = fetch_approved_feeds()
+    results.append({"store": "Onayli urun feedleri", "status": len(feed_status),
+                    "bytes": 0, "products": len(feeds), "feed_status": feed_status})
     return results
+
+
+def find_deals(categories):
+    # Direct marketplace HTML is retained only as a best-effort source; 403 is not bypassed.
+    found, _ = fetch_approved_feeds()
+    db = connect()
+    try:
+        deals = []
+        for item in found:
+            discount = check(item, db)
+            if discount >= 50:
+                item["discount"] = discount
+                item["price_text"] = f"{item['price']:.2f} TL"
+                deals.append(item)
+        db.commit()
+        unique = {x["url"]: x for x in deals}
+        return sorted(unique.values(), key=lambda x: x["discount"], reverse=True)
+    finally:
+        db.close()
