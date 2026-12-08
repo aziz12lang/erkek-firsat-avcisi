@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
-from scraper import find_deals
+from scraper import find_deals, diagnose
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("firsat-avcisi")
@@ -33,10 +33,30 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/erkekgiyim - Giyim, ayakkabi, aksesuar\\n"
         "/parfum - Parfum ve kisisel bakim\\n"
         "/saat - Saat\\n"
-        "/yardim - Yardim\\n\\n"
+        "/yardim - Yardim\\n"
+        "/kontrol - Magaza baglanti testi\\n\\n"
         "Bot yalnizca komut verdiginde tarama yapar. Hedef indirim: en az %50."
     )
 
+
+async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    status = await update.message.reply_text("Magazalarin erisimi ve urun verileri kontrol ediliyor...")
+    try:
+        results = await __import__("asyncio").to_thread(diagnose)
+        lines = ["MAGAZA BAGLANTI TESTI", ""]
+        for item in results:
+            lines.append(
+                f"{item['store']}: HTTP {item['status']} | "
+                f"{item['bytes']} bayt | {item['products']} urun"
+            )
+            if item.get("error"):
+                lines.append(item["error"])
+        lines.append("")
+        lines.append("Bu test yalnizca sayfalardan urun verisi okunup okunamadigini kontrol eder.")
+        await status.edit_text("\\n".join(lines))
+    except Exception:
+        log.exception("Kontrol hatasi")
+        await status.edit_text("Kontrol sirasinda hata olustu. Render Logs ekranina bak.")
 
 async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     command = update.message.text.split()[0].lower()
@@ -79,7 +99,7 @@ def main():
     threading.Thread(target=health_server, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("yardim", start))
+    app.add_handler(CommandHandler("yardim", start))\n    app.add_handler(CommandHandler("kontrol", kontrol))
     for name in ("firsatlar", "erkekgiyim", "parfum", "saat"):
         app.add_handler(CommandHandler(name, scan))
     log.info("Telegram bot baslatiliyor")
