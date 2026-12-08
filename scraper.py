@@ -34,7 +34,19 @@ def price(value):
     if isinstance(value, (int, float)):
         n = float(value)
     else:
-        raw = re.sub(r"[^0-9,.]", "", str(value)).replace(".", "").replace(",", ".")
+        raw = re.sub(r"[^0-9,.]", "", str(value))
+        if "," in raw and "." in raw:
+            # Turkish thousands + decimal, e.g. 1.299,90
+            if raw.rfind(",") > raw.rfind("."):
+                raw = raw.replace(".", "").replace(",", ".")
+            else:
+                raw = raw.replace(",", "")
+        elif "," in raw:
+            raw = raw.replace(".", "").replace(",", ".")
+        elif "." in raw:
+            tail = raw.rsplit(".", 1)[-1]
+            if len(tail) != 2:
+                raw = raw.replace(".", "")
         try:
             n = float(raw)
         except ValueError:
@@ -153,6 +165,76 @@ def fetch_approved_feeds():
     return found, statuses
 
 
+
+MAVIAPI_BASE = "https://api.maviapi.com/v1/sites"
+MAVIAPI_QUERIES = {
+    "giyim": "erkek mont sweatshirt pantolon",
+    "ayakkabi": "erkek spor ayakkabi bot",
+    "parfum": "erkek parfum",
+    "saat": "erkek kol saati",
+    "bakim": "erkek tiras bakim",
+    "aksesuar": "erkek cuzdan kemer canta",
+}
+
+
+def fetch_maviapi(categories):
+    """Fetch public product listings through the user's MaviAPI key."""
+    key = os.getenv("MAVIAPI_KEY", "").strip()
+    if not key:
+        return [], [{"source": "MaviAPI", "status": "MAVIAPI_KEY_missing"}]
+    session = requests.Session()
+    session.headers.update({"Authorization": f"Bearer {key}", "Accept": "application/json"})
+    found, statuses = [], []
+    for category in categories:
+        query = MAVIAPI_QUERIES.get(category)
+        if not query:
+            continue
+        endpoints = (
+            ("Trendyol", f"{MAVIAPI_BASE}/trendyol/search_products"),
+            ("Hepsiburada", f"{MAVIAPI_BASE}/hepsiburada/search"),
+        )
+        for store, endpoint in endpoints:
+            try:
+                response = session.get(
+                    endpoint,
+                    params={"q": query, "page": 1, "sort": "relevance",
+                            "include_sponsored": "false", "gender_ids": "2"}
+                    if store == "Trendyol" else {"q": query, "sayfa": 1},
+                    timeout=25,
+                )
+                statuses.append({"source": store, "category": category, "status": response.status_code})
+                if response.status_code != 200:
+                    log.warning("MaviAPI %s %s: HTTP %s", store, category, response.status_code)
+                    continue
+                payload = response.json()
+                products = payload.get("products", []) if isinstance(payload, dict) else []
+                for product in products:
+                    if not isinstance(product, dict):
+                        continue
+                    current = price(product.get("price"))
+                    old = price(product.get("original_price"))
+                    discount = price(product.get("discount_percent") or product.get("discount_rate"))
+                    if not current:
+                        continue
+                    if (not old or old <= current) and discount and discount < 100:
+                        old = round(current / (1 - discount / 100), 2)
+                    title = product.get("name") or product.get("title")
+                    link = product.get("url") or product.get("product_url")
+                    if not title or not link:
+                        continue
+                    found.append({
+                        "title": str(title)[:160],
+                        "price": current,
+                        "old": old if old and old > current else None,
+                        "url": str(link),
+                        "store": store,
+                    })
+            except (requests.RequestException, ValueError) as exc:
+                statuses.append({"source": store, "category": category, "status": "api_error"})
+                log.warning("MaviAPI istegi basarisiz (%s/%s): %s", store, category, exc)
+    return found, statuses
+
+
 def connect():
     db = sqlite3.connect(DB)
     db.execute("""CREATE TABLE IF NOT EXISTS history (
@@ -196,12 +278,17 @@ def diagnose():
     feeds, feed_status = fetch_approved_feeds()
     results.append({"store": "Onayli urun feedleri", "status": len(feed_status),
                     "bytes": 0, "products": len(feeds), "feed_status": feed_status})
+    api_products, api_status = fetch_maviapi(list(MAVIAPI_QUERIES))
+    results.append({"store": "MaviAPI urun aramasi", "status": len(api_status),
+                    "bytes": 0, "products": len(api_products), "feed_status": api_status})
     return results
 
 
 def find_deals(categories):
-    # Direct marketplace HTML is retained only as a best-effort source; 403 is not bypassed.
+    # Use approved XML feeds and a documented hosted product-data API; never bypass 403/CAPTCHA.
     found, _ = fetch_approved_feeds()
+    api_products, _ = fetch_maviapi(categories)
+    found.extend(api_products)
     keywords = {
         "giyim": ("mont", "sweatshirt", "pantolon", "gomlek", "gömlek", "ceket"),
         "ayakkabi": ("ayakkabi", "ayakkabı", "bot", "sneaker"),
