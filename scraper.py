@@ -144,3 +144,32 @@ def find_deals(categories):
         return sorted(unique.values(), key=lambda x: x["discount"], reverse=True)
     finally:
         db.close()
+
+
+def diagnose():
+    """Check whether marketplace search pages are reachable and expose Product JSON-LD."""
+    results = []
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    term = "erkek mont"
+    for store, template in SEARCHES:
+        url = template.format(q=quote_plus(term))
+        try:
+            response = session.get(url, timeout=20)
+            products = extract(response.text, store, response.url) if response.status_code == 200 else []
+            results.append({
+                "store": store,
+                "status": response.status_code,
+                "bytes": len(response.content),
+                "products": len(products),
+                "url": response.url,
+            })
+        except requests.RequestException as exc:
+            results.append({
+                "store": store,
+                "status": "BAGLANTI HATASI",
+                "bytes": 0,
+                "products": 0,
+                "error": str(exc)[:180],
+            })
+    return results
