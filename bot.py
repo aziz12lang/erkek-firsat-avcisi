@@ -52,6 +52,8 @@ async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             if item.get("error"):
                 lines.append(item["error"])
+            for feed in item.get("feed_status", []):
+                lines.append(f"  {feed.get('source')}: {feed.get('status')}")
         lines.append("")
         lines.append("Bu test yalnizca sayfalardan urun verisi okunup okunamadigini kontrol eder.")
         await status.edit_text("\\n".join(lines))
@@ -63,13 +65,16 @@ async def kaynaklar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     urls = feed_urls()
     if not urls:
         await update.message.reply_text(
-            "Henuz urun feed kaynagi tanimlanmamis. Render > Environment bolumune "
-            "PRODUCT_FEED_URLS degiskeni eklenmeli. Deger, izinli RSS/Atom veya "
-            "Google Merchant XML feed adreslerinden olusabilir; birden fazlasi virgul ile ayrilir."
+            "XML urun feed'i tanimli degil. Artik Trendyol ve Hepsiburada aramasi icin MaviAPI destegi de var. "
+            "MaviAPI hesabindan API anahtari olusturup Render > Environment bolumune "
+            "MAVIAPI_KEY degiskeni olarak ekle. Anahtar gizli kalmali; Telegram'da paylasma. "
+            "Ucretsiz plan ayda 1.000 kredi veriyor; her arama 5 kredi tuketiyor. "
+            "Istersen ayrica izinli XML feed adreslerini PRODUCT_FEED_URLS degiskenine ekleyebilirsin."
         )
         return
     await update.message.reply_text(
-        "Tanimli feed sayisi: " + str(len(urls)) +
+        "Tanimli XML feed sayisi: " + str(len(urls)) +
+        "\\nMaviAPI: " + ("aktif anahtar tanimli" if os.getenv("MAVIAPI_KEY") else "API anahtari eksik") +
         "\\nKaynak adresleri guvenlik ve gizlilik icin Telegram'da gosterilmiyor."
     )
 
