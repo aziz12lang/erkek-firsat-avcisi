@@ -54,8 +54,18 @@ async def kontrol(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 lines.append(item["error"])
             for feed in item.get("feed_status", []):
                 lines.append(f"  {feed.get('source')}: {feed.get('status')}")
+            if item.get("filter_counts"):
+                labels = {
+                    "gecerli_urun": "Gecerli urun",
+                    "buyuk_marka": "Buyuk marka filtresinden gecen",
+                    "kategori_uyumlu": "Kategoriye uyan",
+                    "eski_fiyati_bulunan": "Eski fiyati bulunan",
+                    "yuzde_50_ve_ustu": "%50+ indirimli",
+                }
+                for key, label in labels.items():
+                    lines.append(f"  {label}: {item['filter_counts'].get(key, 0)}")
         lines.append("")
-        lines.append("Bu test yalnizca sayfalardan urun verisi okunup okunamadigini kontrol eder.")
+        lines.append("Filtre analizi, urunlerin marka/kategori/eski fiyat/%50 indirim kosullarinda nerede elendigini gosterir.")
         await status.edit_text("\n".join(lines))
     except Exception:
         log.exception("Kontrol hatasi")
