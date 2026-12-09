@@ -347,8 +347,43 @@ def diagnose():
     results.append({"store": "Onayli urun feedleri", "status": len(feed_status),
                     "bytes": 0, "products": len(feeds), "feed_status": feed_status})
     api_products, api_status = fetch_maviapi(list(MAVIAPI_QUERIES))
-    results.append({"store": "MaviAPI urun aramasi", "status": len(api_status),
+    results.append({"store": "MaviAPI urun aramasi", "status": "OK" if api_products else "BOS",
                     "bytes": 0, "products": len(api_products), "feed_status": api_status})
+
+    # API'den gelen urunlerin hangi filtreden elendigini goster.
+    valid = [p for p in api_products if p.get("title") and p.get("price") and p.get("url")]
+    branded = [p for p in valid if has_trusted_brand(p)]
+    category_words = tuple(w for values in {
+        "giyim": ("mont", "sweatshirt", "pantolon", "gomlek", "gömlek", "ceket"),
+        "ayakkabi": ("ayakkabi", "ayakkabı", "bot", "sneaker"),
+        "parfum": ("parfum", "parfüm", "kolonya"),
+        "saat": ("saat", "watch", "kol saati", "kolsaati", "wristwatch"),
+        "bakim": ("bakim", "bakım", "tir", "tıraş"),
+        "aksesuar": ("cuzdan", "cüzdan", "kemer", "canta", "çanta", "gozluk", "gözlük"),
+    }.values() for w in values)
+    categorized = [
+        p for p in branded
+        if any(w in (str(p.get("title", "")) + " " + str(p.get("category", ""))).lower()
+               for w in category_words)
+    ]
+    with_old_price = [p for p in categorized if p.get("old") and p["old"] > p["price"]]
+    with_50_discount = [
+        p for p in with_old_price
+        if round((1 - p["price"] / p["old"]) * 100) >= 50
+    ]
+    results.append({
+        "store": "Filtre analizi",
+        "status": "OK",
+        "bytes": 0,
+        "products": len(api_products),
+        "filter_counts": {
+            "gecerli_urun": len(valid),
+            "buyuk_marka": len(branded),
+            "kategori_uyumlu": len(categorized),
+            "eski_fiyati_bulunan": len(with_old_price),
+            "yuzde_50_ve_ustu": len(with_50_discount),
+        },
+    })
     return results
 
 
